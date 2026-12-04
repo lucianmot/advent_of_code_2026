@@ -6,7 +6,7 @@ const PICK: usize = 3; // how many IDs to multiply together
 /// counts[id] = how many times that ID appears. The ID itself is the position in the array.
 pub type Counts = [u32; MAX_ID];
 
-/// Builds each number digit by digit, instead of splitting lines and calling parse().
+/// Builds each number digit by digit, instead of splitting lines and calling `parse()`.
 pub fn count_ids(input: &str) -> Counts {
     let mut counts = [0; MAX_ID];
     let mut id = 0;
@@ -57,20 +57,22 @@ pub fn multiply_ranked(counts: &Counts, beats: impl Fn(u32, u32) -> bool) -> u64
         }
     }
 
-    if let (Some((last, _)), Some((next, _))) = (board[PICK - 1], board[PICK]) {
-        if last == next {
-            eprintln!("warning: tie for place {PICK} at count {last}");
-        }
+    if let (Some((last, _)), Some((next, _))) = (board[PICK - 1], board[PICK])
+        && last == next
+    {
+        eprintln!("warning: tie for place {PICK} at count {last}");
     }
 
     board[..PICK]
         .iter()
-        .map(|slot| slot.expect("need at least 3 distinct IDs (is the input file empty?)").1 as u64)
+        .map(|slot| slot.expect("need at least 3 distinct IDs (is the input file empty?)"))
+        .map(|(_, id)| id as u64)
         .product()
 }
 
 #[cfg(test)]
-pub const EXAMPLE: &str = "57\n57\n55\n57\n76\n78\n57\n45\n43\n78\n43\n76\n43\n78\n57\n45\n57\n76\n43\n43\n76\n";
+pub const EXAMPLE: &str =
+    "57\n57\n55\n57\n76\n78\n57\n45\n43\n78\n43\n76\n43\n78\n57\n45\n57\n76\n43\n43\n76\n";
 
 #[cfg(test)]
 mod tests {
@@ -91,8 +93,8 @@ mod tests {
 
     #[test]
     fn ties_go_to_the_smaller_id() {
-        let counts = count_ids("5\n4\n3\n2\n1\n"); // every ID appears once
-        // Both directions pick IDs 1, 2 and 3, and 1 × 2 × 3 = 6
+        // Every ID appears once, so both directions pick IDs 1, 2 and 3, and 1 × 2 × 3 = 6
+        let counts = count_ids("5\n4\n3\n2\n1\n");
         assert_eq!(multiply_ranked(&counts, |new, old| new > old), 6);
         assert_eq!(multiply_ranked(&counts, |new, old| new < old), 6);
     }
