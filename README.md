@@ -8,6 +8,8 @@ Solutions to [Advent of Code 2026](https://adventofcode.com/2026) in Rust, writt
 |---|---|:-:|:-:|---|
 | 1 | [Dusty Shed](https://adventofcode.com/2026/day/1) | ⭐ | ⭐ | Count each ID in a fixed-size array where the ID is the index, then keep a 3-place leaderboard in a single pass. Part 2 reuses the same code with the comparison flipped (least common instead of most common). |
 | 2 | [Fulminating Farmland](https://adventofcode.com/2026/day/2) | ⭐ | ⭐ | Part 1: the total distance is the robot's final position on the endless track, which is 6 for every lap it starts plus the colour it ends on. A step starts a new lap whenever the next colour isn't further along `roygbv`. Part 2: the greedy rearrangement uses up each colour at 6 per letter, then steps backwards (r → v → b → g → y → o) to the nearest colour left, losing 1 per colour stepped back. So the answer is 6 × the number of letters, minus how far back along that order the last colour present is. |
+| 3 | [Foggy Forest](https://adventofcode.com/2026/day/3) | ⭐ | ⭐ | Part 1: every square's top edge is two trees in the same row, and the bottom corners are then fixed (same columns, `size` rows down), so each pair of trees in a row needs two lookups. Part 2: any two trees can be one side of a square, seen as an arrow. Turning that arrow 90° gives the other two corners. Each square is counted once by only using the side whose arrow points right, and only pairs whose other corners can still land on the map are tried. |
+| 4 | [Perilous Pier](https://adventofcode.com/2026/day/4) | ⭐ | | Find the shortest repeating pattern that matches every known colour, with `?` matching anything. Two positions come from the same slot of the pattern exactly when they're a multiple of its length apart, so a length works when none of its multiples is a *clashing shift*: a distance at which two different known colours line up. Each shift is checked once and remembered, comparing the barcode with itself in blocks of 64 so the compiler can use SIMD. Part 2 glues all the lines into one 20,000-colour barcode. |
 
 ## Running
 
@@ -22,15 +24,17 @@ You need stable Rust with the 2024 edition, which you can install with [rustup](
 
 ## Layout
 
-Each day is its own program under `src/bin/`:
+Each day is its own program under `src/bin/`, laid out the same way:
 
 ```
 src/bin/day01/
-├── main.rs    reads the input and prints both answers
-├── part1.rs
-├── part2.rs
-└── ids.rs     code shared by both parts
+├── main.rs    reads the input, parses it once, and prints both answers
+├── ids.rs     shared by both parts: parsing and checking the input, plus any common logic
+├── part1.rs   pub fn solve(parsed input) -> answer
+└── part2.rs   pub fn solve(parsed input) -> answer
 ```
+
+The shared file is named after what the input is: `ids.rs` (day 1), `colours.rs` (day 2), `forest.rs` (day 3), `barcodes.rs` (day 4). Each part's `solve` takes the parsed input rather than raw text.
 
 Tests sit next to the code they check, in `#[cfg(test)]` modules, and start from the examples in the puzzle text.
 
