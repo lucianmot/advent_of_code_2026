@@ -1,14 +1,14 @@
-use crate::wiring::{Wiring, grid_positions};
+use crate::wiring::Grid;
 
 /// A light and the (x, y) coordinates it has to end up at.
-type Anchor = (u32, (i64, i64));
+type Anchor = (usize, (i64, i64));
 
 /// Where lights 1, 2 and 3 have to go, from the puzzle.
 const ANCHORS: [Anchor; 3] = [(1, (47, 30)), (2, (29, 59)), (3, (56, 35))];
 
 /// The coordinates of light 2026 once the grid is turned the right way, written as `x,y`.
-pub fn solve(wiring: &Wiring) -> String {
-    let (x, y) = coordinates_of(wiring, 2026, ANCHORS);
+pub fn solve(grid: &Grid) -> String {
+    let (x, y) = coordinates_of(grid, 2026, ANCHORS);
     format!("{x},{y}")
 }
 
@@ -34,20 +34,19 @@ const ORIENTATIONS: [Orientation; 8] = [
 ///
 /// For each of the 8 orientations: turn our grid that way, shift it so the first anchor lands on
 /// its spot, then check the other anchors land on theirs too. Exactly one orientation fits.
-fn coordinates_of(wiring: &Wiring, target: u32, anchors: [Anchor; 3]) -> (i64, i64) {
-    let positions = grid_positions(wiring);
+fn coordinates_of(grid: &Grid, target: usize, anchors: [Anchor; 3]) -> (i64, i64) {
     let (first_light, (first_x, first_y)) = anchors[0];
 
     let mut fitting = ORIENTATIONS.iter().filter_map(|turn| {
         // Where a light lands with this orientation, before shifting.
-        let turned = |light: u32| {
-            let (row, col) = positions[&light];
+        let turned = |light: usize| {
+            let (row, col) = grid.spot(light);
             turn(row, col)
         };
         // The shift that puts the first anchor exactly on its spot.
         let (turned_x, turned_y) = turned(first_light);
         let (shift_x, shift_y) = (first_x - turned_x, first_y - turned_y);
-        let place = |light: u32| {
+        let place = |light: usize| {
             let (x, y) = turned(light);
             (x + shift_x, y + shift_y)
         };
@@ -70,12 +69,30 @@ fn coordinates_of(wiring: &Wiring, target: u32, anchors: [Anchor; 3]) -> (i64, i
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wiring::{EXAMPLE, read_wiring};
+    use crate::wiring::{EXAMPLE, Wiring, made_up_manual};
 
     #[test]
     fn example() {
         // The example's own anchors: 1 at 11,20, 2 at 10,22 and 3 at 12,20 put light 7 at 12,22.
         let anchors = [(1, (11, 20)), (2, (10, 22)), (3, (12, 20))];
-        assert_eq!(coordinates_of(&read_wiring(EXAMPLE), 7, anchors), (12, 22));
+        let grid = Grid::lay_out(&Wiring::read(EXAMPLE));
+        assert_eq!(coordinates_of(&grid, 7, anchors), (12, 22));
+    }
+
+    #[test]
+    fn finds_the_true_coordinates_on_a_made_up_grid() {
+        // Place the made-up grid turned a quarter and shifted: (row, col) goes to (100 - col, 50 + row).
+        let (manual, layout) = made_up_manual(9);
+        let truth = |row: usize, col: usize| {
+            let signed = |n: usize| i64::try_from(n).expect("small");
+            (100 - signed(col), 50 + signed(row))
+        };
+        let anchors = [
+            (layout[0][3], truth(0, 3)),
+            (layout[5][1], truth(5, 1)),
+            (layout[7][7], truth(7, 7)),
+        ];
+        let grid = Grid::lay_out(&Wiring::read(&manual));
+        assert_eq!(coordinates_of(&grid, layout[2][6], anchors), truth(2, 6));
     }
 }
