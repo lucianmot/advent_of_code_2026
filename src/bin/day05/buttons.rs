@@ -1,7 +1,4 @@
-//! Shared by both parts: the microwave's buttons, reading them, what each one does,
-//! and finding every number they can reach.
-
-use std::collections::HashSet;
+//! Shared by both parts: the microwave's buttons, reading them, and what each one does.
 
 /// The biggest number part 2's four-digit screen can show.
 pub const LARGEST_ON_SCREEN: u64 = 9999;
@@ -15,8 +12,8 @@ pub enum Button {
     Multiply(u64),
     /// `[/A]`: divides by A, rounding down.
     Divide(u64),
-    /// `[A->B]`: replaces every digit A with the digit B.
-    Replace(char, char),
+    /// `[A->B]`: replaces every digit A with the digit B (both 0 to 9).
+    Replace(u64, u64),
     /// `[oct]`: writes the number in base 8, then reads those digits as an ordinary number.
     Octal,
     /// `[bksp]`: deletes the last digit. A single digit becomes 0.
@@ -30,9 +27,10 @@ impl Button {
             text.parse()
                 .unwrap_or_else(|_| panic!("expected a number in button [{label}]"))
         };
-        let digit = |text: &str| -> char {
+        let digit = |text: &str| -> u64 {
             match text.chars().collect::<Vec<_>>()[..] {
-                [single] if single.is_ascii_digit() => single,
+                // The digit characters '0' to '9' come one after another, so '7' - '0' is 7.
+                [single] if single.is_ascii_digit() => u64::from(single) - u64::from('0'),
                 _ => panic!("expected a single digit in button [{label}]"),
             }
         };
@@ -53,23 +51,49 @@ impl Button {
     }
 
     /// The number on the display after pressing this button.
+    /// Everything is plain arithmetic: no turning the number into text and back.
     pub fn press(self, value: u64) -> u64 {
         match self {
-            // Writing the two numbers side by side and reading them back also covers the
-            // "0 just becomes A" rule, because a leading 0 disappears: "07" reads as 7.
-            Button::Append(a) => read_number(&format!("{value}{a}")),
+            Button::Append(a) => {
+                if value == 0 {
+                    a
+                } else {
+                    // Shift `value` left by as many digits as `a` has, then add `a` into the gap:
+                    // 12 then [34] is 12 × 100 + 34 = 1234.
+                    value * 10_u64.pow(digit_count(a)) + a
+                }
+            }
             Button::Multiply(a) => value * a,
             Button::Divide(a) => value / a,
             Button::Replace(from, to) => {
-                let digits: String = value
-                    .to_string()
-                    .chars()
-                    .map(|digit| if digit == from { to } else { digit })
-                    .collect();
-                read_number(&digits)
+                // Rebuild the number one digit at a time, from the right, swapping `from` for `to`.
+                // It's a `loop` and not a `while`, so that 0 still has its one digit looked at.
+                let mut rest = value;
+                let mut place = 1; // what the current digit is worth: 1, 10, 100, ...
+                let mut result = 0;
+                loop {
+                    let digit = rest % 10;
+                    let new_digit = if digit == from { to } else { digit };
+                    result += new_digit * place;
+                    rest /= 10;
+                    if rest == 0 {
+                        break result; // a `loop` can hand back a value when it ends
+                    }
+                    place *= 10;
+                }
             }
-            // `{:o}` formats a number in base 8 (octal).
-            Button::Octal => read_number(&format!("{value:o}")),
+            Button::Octal => {
+                // Take base-8 digits off the right of the number, and lay them down as decimal digits.
+                let mut rest = value;
+                let mut place = 1;
+                let mut result = 0;
+                while rest > 0 {
+                    result += (rest % 8) * place;
+                    rest /= 8;
+                    place *= 10;
+                }
+                result
+            }
             // Dividing by 10 and rounding down drops the last digit, and turns a single digit into 0.
             Button::Backspace => value / 10,
         }
@@ -87,44 +111,11 @@ impl Button {
     }
 }
 
-/// Every number the display can show after at most `presses` presses, starting from 0.
-/// `press` says what pressing a button does to a number, so each part can pass in its own rules.
-///
-/// Explores one press at a time (breadth-first search). `newest` holds the numbers that were
-/// reached for the first time by the previous press, and only those get every button pressed
-/// again. A number we've seen before has already been explored, so it's skipped. Once a press
-/// finds nothing new, pressing more can't either, so the search stops early.
-pub fn reachable(
-    buttons: &[Button],
-    presses: usize,
-    press: impl Fn(Button, u64) -> u64,
-) -> HashSet<u64> {
-    let mut seen = HashSet::from([0]);
-    let mut newest = vec![0];
-    for _ in 0..presses {
-        if newest.is_empty() {
-            break;
-        }
-        let mut next = Vec::new();
-        for &value in &newest {
-            for &button in buttons {
-                let result = press(button, value);
-                // `insert` returns true only if the number wasn't in the set yet.
-                if seen.insert(result) {
-                    next.push(result);
-                }
-            }
-        }
-        newest = next;
-    }
-    seen
-}
-
-/// Reads digits back into a number. Crashes clearly if the number got too big for a `u64`.
-fn read_number(digits: &str) -> u64 {
-    digits
-        .parse()
-        .unwrap_or_else(|_| panic!("the display number {digits} is too big for a u64"))
+/// How many digits `number` has when written out. 0 has one digit.
+fn digit_count(number: u64) -> u32 {
+    // `ilog10` is the power of 10 just below the number (999 → 2), so the digit count is one more.
+    // There's no power of 10 below 0, so it gives `None` there.
+    number.checked_ilog10().map_or(1, |power| power + 1)
 }
 
 /// Reads the microwave's buttons from the input, such as `[/3] [7] [*9] [0->1]`.
@@ -145,6 +136,43 @@ pub fn read_buttons(input: &str) -> Vec<Button> {
 mod tests {
     use super::*;
 
+    /// The first version of `press`: write the number out as text, change the text, read it back.
+    /// Kept as a reference to check the arithmetic version against.
+    fn press_by_text(button: Button, value: u64) -> u64 {
+        let digits = match button {
+            Button::Append(a) => format!("{value}{a}"),
+            Button::Replace(from, to) => value
+                .to_string()
+                .replace(&from.to_string(), &to.to_string()),
+            Button::Octal => format!("{value:o}"),
+            // The other buttons never used text.
+            other => return other.press(value),
+        };
+        digits.parse().expect("fits in a u64")
+    }
+
+    #[test]
+    fn arithmetic_matches_text_for_every_number_up_to_99_999() {
+        let buttons = [
+            Button::Append(0),
+            Button::Append(7),
+            Button::Append(12),
+            Button::Replace(0, 1),
+            Button::Replace(1, 9),
+            Button::Replace(9, 0),
+            Button::Octal,
+        ];
+        for button in buttons {
+            for value in 0..=99_999 {
+                assert_eq!(
+                    button.press(value),
+                    press_by_text(button, value),
+                    "{button:?} on {value}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn reads_every_kind_of_button() {
         assert_eq!(
@@ -153,7 +181,7 @@ mod tests {
                 Button::Append(9),
                 Button::Multiply(9),
                 Button::Divide(2),
-                Button::Replace('1', '9'),
+                Button::Replace(1, 9),
                 Button::Octal,
                 Button::Backspace,
             ]
@@ -168,8 +196,8 @@ mod tests {
         assert_eq!(Button::Multiply(11).press(123), 1353);
         assert_eq!(Button::Divide(7).press(118), 16);
         assert_eq!(Button::Divide(7).press(16), 2);
-        assert_eq!(Button::Replace('1', '8').press(101), 808);
-        assert_eq!(Button::Replace('0', '8').press(0), 8);
+        assert_eq!(Button::Replace(1, 8).press(101), 808);
+        assert_eq!(Button::Replace(0, 8).press(0), 8);
         assert_eq!(Button::Octal.press(123), 173);
         assert_eq!(Button::Octal.press(173), 255);
         assert_eq!(Button::Backspace.press(26), 2);
